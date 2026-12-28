@@ -108,7 +108,7 @@ fn char[]? encode_uastc_c3(Allocator allocator, char[][] images, uint w, uint h,
 		.dfd = uastc_dfd(tmem, opts.srgb, has_alpha),
 		.allocator = tmem,
 	};
-	tex.levels = alloc::new_array(tmem, char[], levels);
+	tex.levels = alloc::new_array(tmem, char[], (sz)levels);
 	foreach (pair : opts.kv) tex.kv_set(pair.key, pair.value);
 
 	// Blocks per level, all images of a level concatenated (layer-major, then
@@ -478,7 +478,7 @@ fn Etc1sFile? etc1s_file(Allocator allocator, char[] ktx2) @local
 	uint level_count = max(util::rd32(ktx2, 40), 1u);
 	ulong sgd_off = util::rd64(ktx2, 64);
 	ulong sgd_len = util::rd64(ktx2, 72);
-	if (!sgd_len || sgd_off + sgd_len > ktx2.len) return OPEN_FAILED~;
+	if (!sgd_len || sgd_off + sgd_len > (ulong)ktx2.len) return OPEN_FAILED~;
 
 	// supercompressionGlobalData: counts/lengths header, per-image slice
 	// descs, then the endpoint / selector / Huffman-table sections.
@@ -491,12 +491,12 @@ fn Etc1sFile? etc1s_file(Allocator allocator, char[] ktx2) @local
 	ulong tables_len = util::rd32(sgd, 12);
 	uint num_images = level_count * layers * face_count;
 	usz descs_end = 20 + (usz)num_images * 20;
-	if (descs_end + endpoints_len + selectors_len + tables_len > sgd.len) return OPEN_FAILED~;
+	if (descs_end + endpoints_len + selectors_len + tables_len > (ulong)sgd.len) return OPEN_FAILED~;
 
 	etc1s::Codebook cb = etc1s::decode_codebook(allocator, num_endpoints,
-		sgd[descs_end : (sz)endpoints_len],
-		num_selectors, sgd[descs_end + (sz)endpoints_len : (sz)selectors_len],
-		sgd[descs_end + (sz)endpoints_len + (sz)selectors_len : (sz)tables_len])!;
+		sgd[(sz)descs_end : (sz)endpoints_len],
+		num_selectors, sgd[(sz)descs_end + (sz)endpoints_len : (sz)selectors_len],
+		sgd[(sz)descs_end + (sz)endpoints_len + (sz)selectors_len : (sz)tables_len])!;
 
 	return {
 		.cb = cb,
@@ -523,10 +523,10 @@ fn Etc1sImage? etc1s_slice(Etc1sFile* f, uint level, uint layer, uint face) @loc
 
 	ulong level_off = util::rd64(f.ktx2, container::HEADER_SIZE + (sz)level * container::LEVEL_ENTRY_SIZE);
 	ulong level_len = util::rd64(f.ktx2, container::HEADER_SIZE + (sz)level * container::LEVEL_ENTRY_SIZE + 8);
-	if (level_off + level_len > f.ktx2.len) return OPEN_FAILED~;
+	if (level_off + level_len > (ulong)f.ktx2.len) return OPEN_FAILED~;
 	char[] level_data = f.ktx2[(sz)level_off:(sz)level_len];
-	if ((ulong)rgb_off + rgb_len > level_data.len) return OPEN_FAILED~;
-	if (alpha_len && (ulong)alpha_off + alpha_len > level_data.len) return OPEN_FAILED~;
+	if ((ulong)rgb_off + rgb_len > (ulong)level_data.len) return OPEN_FAILED~;
+	if (alpha_len && (ulong)alpha_off + alpha_len > (ulong)level_data.len) return OPEN_FAILED~;
 
 	char[] alpha;
 	if (alpha_len) alpha = level_data[alpha_off:alpha_len];

@@ -72,7 +72,7 @@ fn bool is_basis_format(String name, uint* fmt, bool* srgb)
 fn char[]? encode_image(Allocator allocator, uint format, char[] rgba, uint w, uint h)
 {
 	vk::FormatInfo fi = vk::info(format)!;
-	sz pixels = (sz)w * h;
+	sz pixels = (sz)w * (sz)h;
 	switch (format)
 	{
 		case vk::BC1_RGB_UNORM:
@@ -105,28 +105,28 @@ fn char[]? encode_image(Allocator allocator, uint format, char[] rgba, uint w, u
 		case U8:
 			// Channel extraction from RGBA8.
 			uint c = fi.channels;
-			char[] out = alloc::new_array(allocator, char, pixels * c);
+			char[] out = alloc::new_array(allocator, char, pixels * (sz)c);
 			for (sz p = 0; p < pixels; ++p)
 			{
 				for (uint k = 0; k < c; ++k)
 				{
 					uint src = k;
 					if (fi.bgr && (k == 0 || k == 2)) src = 2 - k;
-					out[p * c + k] = rgba[p * 4 + src];
+					out[p * (sz)c + (sz)k] = rgba[p * 4 + (sz)src];
 				}
 			}
 			return out;
 		case U16:
 			// Upscale 8-bit source to 16-bit little-endian (v * 257).
 			uint c = fi.channels;
-			char[] out = alloc::new_array(allocator, char, pixels * c * 2);
+			char[] out = alloc::new_array(allocator, char, pixels * (sz)c * 2);
 			for (sz p = 0; p < pixels; ++p)
 			{
 				for (uint k = 0; k < c; ++k)
 				{
-					ushort v = (ushort)rgba[p * 4 + k] * 257;
-					out[(p * c + k) * 2] = (char)v;
-					out[(p * c + k) * 2 + 1] = (char)(v >> 8);
+					ushort v = (ushort)rgba[p * 4 + (sz)k] * 257;
+					out[(p * (sz)c + (sz)k) * 2] = (char)v;
+					out[(p * (sz)c + (sz)k) * 2 + 1] = (char)(v >> 8);
 				}
 			}
 			return out;
@@ -142,7 +142,7 @@ fn char[]? encode_image(Allocator allocator, uint format, char[] rgba, uint w, u
 fn char[]? decode_image(Allocator allocator, uint format, char[] data, uint w, uint h)
 {
 	vk::FormatInfo fi = vk::info(format)!;
-	sz pixels = (sz)w * h;
+	sz pixels = (sz)w * (sz)h;
 	switch (format)
 	{
 		case vk::BC1_RGB_UNORM:
@@ -180,7 +180,7 @@ fn char[]? decode_image(Allocator allocator, uint format, char[] data, uint w, u
 	{
 		case U8:
 			uint c = fi.channels;
-			if (data.len < pixels * c) return UNSUPPORTED_INPUT~;
+			if (data.len < pixels * (sz)c) return UNSUPPORTED_INPUT~;
 			char[] out = alloc::new_array(allocator, char, pixels * 4);
 			for (sz p = 0; p < pixels; ++p)
 			{
@@ -189,7 +189,7 @@ fn char[]? decode_image(Allocator allocator, uint format, char[] data, uint w, u
 				{
 					uint dst = k;
 					if (fi.bgr && (k == 0 || k == 2)) dst = 2 - k;
-					px[dst] = data[p * c + k];
+					px[dst] = data[p * (sz)c + (sz)k];
 				}
 				if (c == 1)
 				{
@@ -201,14 +201,14 @@ fn char[]? decode_image(Allocator allocator, uint format, char[] data, uint w, u
 			return out;
 		case U16:
 			uint c = fi.channels;
-			if (data.len < pixels * c * 2) return UNSUPPORTED_INPUT~;
+			if (data.len < pixels * (sz)c * 2) return UNSUPPORTED_INPUT~;
 			char[] out = alloc::new_array(allocator, char, pixels * 4);
 			for (sz p = 0; p < pixels; ++p)
 			{
 				char[4] px = { 0, 0, 0, 255 };
 				for (uint k = 0; k < c; ++k)
 				{
-					px[k] = data[(p * c + k) * 2 + 1];   // high byte ≈ 8-bit value
+					px[k] = data[(p * (sz)c + (sz)k) * 2 + 1];   // high byte ≈ 8-bit value
 				}
 				if (c == 1)
 				{

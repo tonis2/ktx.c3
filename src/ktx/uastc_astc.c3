@@ -51,7 +51,7 @@ Partition[uastc::TOTAL_PATTERNS2_3] part23 @local;
 char[243] trit_code @local;
 char[125] quint_code @local;
 
-OnceFlag tables_once @local;
+parallel::Once tables_once @local;
 
 fn uint hash52(uint p) @local
 {
@@ -293,7 +293,7 @@ fn void put_ise(char[16]* b, uint* ofs, char[] values, uint range) @local
 
 	uint group = trits ? 5 : 3;
 	uint radix = trits ? 3 : 5;
-	for (sz i = 0; i < values.len; i += group)
+	for (sz i = 0; i < values.len; i += (sz)group)
 	{
 		sz n = min(values.len - i, (sz)group);
 		// Digits past the end are zero: the group's code still covers them.

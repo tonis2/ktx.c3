@@ -81,7 +81,7 @@ fn FileInfo? describe(Allocator allocator, char[] file)
 	uint levels = max(info.level_count, 1u);
 	uint fits;
 	while (fits < levels && HEADER_SIZE + (sz)(fits + 1) * LEVEL_ENTRY_SIZE <= file.len) fits++;
-	info.levels = alloc::new_array(allocator, LevelEntry, fits);
+	info.levels = alloc::new_array(allocator, LevelEntry, (sz)fits);
 	foreach (l, &entry : info.levels)
 	{
 		sz at = HEADER_SIZE + l * LEVEL_ENTRY_SIZE;
@@ -119,13 +119,13 @@ fn void? read_pairs(Texture* tex, char[] kvd) @local
 	{
 		uint pair_len = util::rd32(kvd, p);
 		p += 4;
-		if (pair_len == 0 || p + pair_len > kvd.len) return MALFORMED~;
-		char[] pair = kvd[p:pair_len];
+		if (pair_len == 0 || (usz)p + (usz)pair_len > (usz)kvd.len) return MALFORMED~;
+		char[] pair = kvd[p:(sz)pair_len];
 		sz key_end = 0;
 		while (key_end < pair.len && pair[key_end] != 0) ++key_end;
 		if (key_end == pair.len) return MALFORMED~;
 		tex.kv_set((String)pair[:key_end], pair[key_end + 1..]);
-		p += pair_len + util::pad_len(4, pair_len);
+		p += (sz)pair_len + util::pad_len(4, (sz)pair_len);
 	}
 }
 

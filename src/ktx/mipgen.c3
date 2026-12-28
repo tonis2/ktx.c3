@@ -6,7 +6,7 @@
 // unit-length vectors (matters for BC5 two-channel normal storage).
 module ktx::mipgen;
 import ktx::parallel;
-import std::math, std::thread;
+import std::math;
 
 struct Options
 {
@@ -56,7 +56,7 @@ fn char[] next_level(Allocator allocator, char[] rgba, uint width, uint height, 
 {
 	uint dw = max(width >> 1, 1u);
 	uint dh = max(height >> 1, 1u);
-	char[] out = alloc::new_array(allocator, char, (sz)dw * dh * 4);
+	char[] out = alloc::new_array(allocator, char, (sz)dw * (sz)dh * 4);
 
 	// Here rather than per sample, which would ask the OnceFlag every time.
 	if (opts.srgb) init_lut();
@@ -87,24 +87,24 @@ fn void level_row(void* ctx, usz row) @local
 	{
 		uint sx0 = min(x * 2, width - 1);
 		uint sx1 = min(x * 2 + 1, width - 1);
-		sz i00 = ((sz)sy0 * width + sx0) * 4;
-		sz i10 = ((sz)sy0 * width + sx1) * 4;
-		sz i01 = ((sz)sy1 * width + sx0) * 4;
-		sz i11 = ((sz)sy1 * width + sx1) * 4;
-		sz o = ((sz)y * dw + x) * 4;
+		sz i00 = ((sz)sy0 * (sz)width + (sz)sx0) * 4;
+		sz i10 = ((sz)sy0 * (sz)width + (sz)sx1) * 4;
+		sz i01 = ((sz)sy1 * (sz)width + (sz)sx0) * 4;
+		sz i11 = ((sz)sy1 * (sz)width + (sz)sx1) * 4;
+		sz o = ((sz)y * (sz)dw + (sz)x) * 4;
 
 		for (uint c = 0; c < 4; ++c)
 		{
 			if (opts.srgb && c < 3)
 			{
-				float sum = srgb_to_linear(rgba[i00 + c]) + srgb_to_linear(rgba[i10 + c])
-					+ srgb_to_linear(rgba[i01 + c]) + srgb_to_linear(rgba[i11 + c]);
-				out[o + c] = linear_to_srgb(sum * 0.25f);
+				float sum = srgb_to_linear(rgba[i00 + (sz)c]) + srgb_to_linear(rgba[i10 + (sz)c])
+					+ srgb_to_linear(rgba[i01 + (sz)c]) + srgb_to_linear(rgba[i11 + (sz)c]);
+				out[o + (sz)c] = linear_to_srgb(sum * 0.25f);
 			}
 			else
 			{
-				uint sum = (uint)rgba[i00 + c] + rgba[i10 + c] + rgba[i01 + c] + rgba[i11 + c];
-				out[o + c] = (char)((sum + 2) >> 2);
+				uint sum = (uint)rgba[i00 + (sz)c] + (uint)rgba[i10 + (sz)c] + (uint)rgba[i01 + (sz)c] + (uint)rgba[i11 + (sz)c];
+				out[o + (sz)c] = (char)((sum + 2) >> 2);
 			}
 		}
 
@@ -128,7 +128,7 @@ fn void level_row(void* ctx, usz row) @local
 }
 
 float[256] linear_lut @local;
-OnceFlag lut_once @local;
+parallel::Once lut_once @local;
 
 <* Build linear_lut, once per process, on whichever thread asks first. *>
 fn void init_lut() @local

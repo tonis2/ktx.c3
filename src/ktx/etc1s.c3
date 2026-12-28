@@ -483,7 +483,7 @@ fn void endpoint_colors(Endpoint ep, char[3][4]* colors) @local
 fn Endpoint fit_endpoint(char[] rgb) @local
 {
 	// 64 bits: one cluster can hold every block of a large flat image.
-	ulong n = rgb.len / 3;
+	ulong n = (ulong)(rgb.len / 3);
 	ulong[3] sum;
 	for (usz i = 0; i < n; i++)
 	{
@@ -547,7 +547,7 @@ fn Endpoint fit_endpoint(char[] rgb) @local
 *>
 fn Endpoint fit_grey_endpoint(char[] rgb) @local
 {
-	ulong n = rgb.len / 3;
+	ulong n = (ulong)(rgb.len / 3);
 	ulong sum;
 	for (usz i = 0; i < n; i++) sum += rgb[i * 3];
 	int avg5 = (int)((sum * 31 + n * 127) / (n * 255));
@@ -1043,7 +1043,7 @@ fn void emit_slice(SymSink* sink, uint[] eps, uint[] sels, uint nbx, uint nby,
 	// 2x2 group symbols in read order (even rows, even columns).
 	uint gx = (nbx + 1) / 2;
 	uint gy = (nby + 1) / 2;
-	uint[] gsyms = alloc::new_array(tmem, uint, (sz)gx * gy);
+	uint[] gsyms = alloc::new_array(tmem, uint, (sz)gx * (sz)gy);
 	uint gi;
 	for (uint by = 0; by < nby; by += 2)
 	{
@@ -1064,8 +1064,8 @@ fn void emit_slice(SymSink* sink, uint[] eps, uint[] sels, uint nbx, uint nby,
 	// Group-symbol events with repeat-run compression: after an emitted
 	// symbol, R >= 3 identical ones become REPEAT + vlc(R-3).
 	// Event value: sym, or 256 => the reader consumes prev (repeat member).
-	uint[] gevent = alloc::new_array(tmem, uint, (sz)gx * gy);   // emitted sym or 0xFFFF_FFFF for run member
-	uint[] grun = alloc::new_array(tmem, uint, (sz)gx * gy);     // at run start: vlc value + 1, else 0
+	uint[] gevent = alloc::new_array(tmem, uint, (sz)gx * (sz)gy);   // emitted sym or 0xFFFF_FFFF for run member
+	uint[] grun = alloc::new_array(tmem, uint, (sz)gx * (sz)gy);     // at run start: vlc value + 1, else 0
 	{
 		uint i = 0;
 		uint total = gx * gy;

@@ -34,6 +34,9 @@
     },
     "windows-x64": {
       "linked-libraries": [ "zstd" ]
+    },
+    "wasm32": {
+      "linked-libraries": []
     }
   }
 }

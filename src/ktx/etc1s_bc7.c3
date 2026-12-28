@@ -53,7 +53,7 @@ struct EpM5
 	char[3] hi;
 }
 
-OnceFlag tables_once @local;
+parallel::Once tables_once @local;
 
 <* Build the tables above, once per process, on whichever thread asks first. *>
 fn void init() @local

@@ -108,7 +108,7 @@ fn DecodeTable? build_decode(Allocator allocator, char[] code_sizes)
 		at += t.count[len];
 	}
 
-	t.sorted = alloc::new_array(allocator, ushort, used);
+	t.sorted = alloc::new_array(allocator, ushort, (sz)used);
 	uint[MAX_CODE_SIZE + 1] fill = t.offset;
 	foreach (i, s : code_sizes)
 	{
@@ -162,7 +162,7 @@ fn DecodeTable? read_table(Allocator allocator, bits::Reader* r)
 	DecodeTable cl_table = build_decode(allocator, cl_sizes[..])!;
 	defer cl_table.free();
 
-	char[] sizes = alloc::new_array(allocator, char, total_used);
+	char[] sizes = alloc::new_array(allocator, char, (sz)total_used);
 	defer alloc::free(allocator, sizes.ptr);
 
 	uint cur;

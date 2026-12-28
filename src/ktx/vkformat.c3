@@ -193,5 +193,5 @@ fn sz image_size(uint format, uint width, uint height)
 	if (catch fi) return 0;
 	sz bx = (sz)((width + fi.block_w - 1) / fi.block_w);
 	sz by = (sz)((height + fi.block_h - 1) / fi.block_h);
-	return bx * by * fi.block_bytes;
+	return bx * by * (sz)fi.block_bytes;
 }

@@ -63,7 +63,7 @@ char[256][2] solid_lo @local;
 char[256][2] solid_hi @local;
 char[256][2] solid_err @local;
 
-OnceFlag tables_once @local;
+parallel::Once tables_once @local;
 
 fn uint astc_weight(uint i, uint bits) @local
 {

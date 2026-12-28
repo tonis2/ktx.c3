@@ -360,7 +360,7 @@ fn void decode_row(void* ctx, usz by) @local
 		for (uint y = 0; y < 4 && by * 4 + y < j.height; y++)
 		{
 			uint row_texels = min(4u, j.width - bx * 4);
-			sz at = ((sz)(by * 4 + y) * j.width + (sz)bx * 4) * 4;
+			sz at = ((sz)(by * 4 + y) * (sz)j.width + (sz)bx * 4) * 4;
 			j.out[at : row_texels * 4] = px[y * 16 : row_texels * 4];
 		}
 	}
@@ -384,7 +384,7 @@ fn char[]? decode(Allocator allocator, Layout layout, char[] blocks, uint width,
 	uint bw = (width + 3) / 4;
 	uint bh = (height + 3) / 4;
 	if (!bw || !bh || blocks.len != (sz)bw * bh * layout.block_bytes) return INVALID_SIZE~;
-	char[] out = alloc::new_array(allocator, char, (sz)width * height * 4);
+	char[] out = alloc::new_array(allocator, char, (sz)width * (sz)height * 4);
 	DecodeJob job = { .blocks = blocks, .out = out, .layout = layout, .width = width, .height = height, .bw = bw };
 	parallel::run(bh, &job, &decode_row, parallel::shares((usz)bw * bh, MIN_BLOCKS_PER_THREAD, threads));
 	return out;

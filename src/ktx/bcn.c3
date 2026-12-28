@@ -67,7 +67,7 @@ fn void encode_row(void* ctx, usz by) @private
 	for (uint bx = 0; bx < j.bx_count; bx++)
 	{
 		fetch_block(j.rgba, j.width, j.height, bx * 4, (uint)by * 4, &px);
-		char* dst = &j.out[((sz)by * j.bx_count + bx) * j.bb];
+		char* dst = &j.out[((sz)by * (sz)j.bx_count + (sz)bx) * (sz)j.bb];
 		switch (j.fmt)
 		{
 			case BC1:
@@ -107,7 +107,7 @@ fn char[]? decode(Allocator allocator, BcnFormat fmt, char[] blocks, uint width,
 	if (width == 0 || height == 0) return INVALID_SIZE~;
 	if (blocks.len != encoded_size(fmt, width, height)) return INVALID_INPUT~;
 
-	char[] out = alloc::new_array(allocator, char, (sz)width * height * 4);
+	char[] out = alloc::new_array(allocator, char, (sz)width * (sz)height * 4);
 	uint bx_count = (width + 3) / 4;
 	uint by_count = (height + 3) / 4;
 	DecodeJob job = { .blocks = blocks, .out = out, .fmt = fmt, .width = width, .height = height,
@@ -134,7 +134,7 @@ fn void decode_row(void* ctx, usz by) @private
 	char[64] px;
 	for (uint bx = 0; bx < j.bx_count; bx++)
 	{
-		char* src = &j.blocks[((sz)by * j.bx_count + bx) * j.bb];
+		char* src = &j.blocks[((sz)by * (sz)j.bx_count + (sz)bx) * (sz)j.bb];
 		switch (j.fmt)
 		{
 			case BC1:
@@ -180,7 +180,7 @@ fn void fetch_block(char[] rgba, uint width, uint height, uint x0, uint y0, char
 		for (uint x = 0; x < 4; x++)
 		{
 			uint sx = x0y0_clamp(x0 + x, width);
-			sz s = ((sz)sy * width + sx) * 4;
+			sz s = ((sz)sy * (sz)width + (sz)sx) * 4;
 			sz d = (sz)(y * 4 + x) * 4;
 			(*px)[d] = rgba[s];
 			(*px)[d + 1] = rgba[s + 1];
@@ -204,7 +204,7 @@ fn void store_block(char[] out, uint width, uint height, uint x0, uint y0, char[
 		for (uint x = 0; x < 4; x++)
 		{
 			if (x0 + x >= width) break;
-			sz d = ((sz)(y0 + y) * width + (sz)(x0 + x)) * 4;
+			sz d = ((sz)(y0 + y) * (sz)width + (sz)(x0 + x)) * 4;
 			sz s = (sz)(y * 4 + x) * 4;
 			out[d] = (*px)[s];
 			out[d + 1] = (*px)[s + 1];

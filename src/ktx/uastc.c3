@@ -597,7 +597,7 @@ const char[TOTAL_MODES + 1] MODE_CODES = {
 // whose unquantized byte is nearest each desired byte. Built on first use,
 // once, by whichever thread encodes first.
 char[256][21] quant_lut @local;
-OnceFlag quant_once @local;
+parallel::Once quant_once @local;
 
 fn void init_quant() @local
 {

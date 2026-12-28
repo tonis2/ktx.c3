@@ -75,7 +75,7 @@ fn sz? Texture.image_size(&self, uint level)
 {
 	if (level >= self.levels.len) return INVALID_ARGUMENT~;
 	return vk::image_size(self.vk_format, self.level_width(level), self.level_height(level))
-		* self.level_depth(level);
+		* (sz)self.level_depth(level);
 }
 
 <* View of one image inside the level payload. *>
@@ -83,7 +83,7 @@ fn char[]? Texture.image(&self, uint level, uint layer = 0, uint face = 0)
 {
 	sz img = self.image_size(level)!;
 	if (layer >= self.layers() || face >= self.face_count) return INVALID_ARGUMENT~;
-	sz offset = ((sz)layer * self.face_count + face) * img;
+	sz offset = ((sz)layer * (sz)self.face_count + (sz)face) * img;
 	if (offset + img > self.levels[level].len) return SIZE_MISMATCH~;
 	return self.levels[level][offset:img];
 }
@@ -193,11 +193,11 @@ fn Texture? create(Allocator allocator, CreateInfo info)
 		.allocator = allocator,
 	};
 	tex.dfd = dfd::create(allocator, info.vk_format)!;
-	tex.levels = alloc::new_array(allocator, char[], levels);
+	tex.levels = alloc::new_array(allocator, char[], (sz)levels);
 	for (uint l = 0; l < levels; ++l)
 	{
 		sz size = vk::image_size(info.vk_format, tex.level_width(l), tex.level_height(l))
-			* tex.level_depth(l) * tex.layers() * faces;
+			* (sz)tex.level_depth(l) * (sz)tex.layers() * (sz)faces;
 		tex.levels[l] = alloc::new_array(allocator, char, size);
 	}
 	return tex;
@@ -208,9 +208,13 @@ fn Texture? create(Allocator allocator, CreateInfo info)
 
 fn Texture? read_file(Allocator allocator, String path)
 {
-	char[] data = file::load(allocator, path)!;
-	defer alloc::free(allocator, data.ptr);
-	return read(allocator, data);
+	$if env::WASM:
+		return UNSUPPORTED_SCHEME~;
+	$else
+		char[] data = file::load(allocator, path)!;
+		defer alloc::free(allocator, data.ptr);
+		return read(allocator, data);
+	$endif
 }
 
 fn Texture? read(Allocator allocator, char[] data)
@@ -265,14 +269,14 @@ fn Texture? read(Allocator allocator, char[] data)
 	if (dfd_len) tex.dfd = copy_bytes(allocator, data[dfd_offset:dfd_len]);
 	if (kvd_len) parse_kvd(&tex, data[kvd_offset:kvd_len])!;
 
-	tex.levels = alloc::new_array(allocator, char[], levels);
+	tex.levels = alloc::new_array(allocator, char[], (sz)levels);
 	for (uint l = 0; l < levels; ++l)
 	{
-		sz at = HEADER_SIZE + l * LEVEL_ENTRY_SIZE;
+		sz at = HEADER_SIZE + (sz)l * LEVEL_ENTRY_SIZE;
 		ulong offset = util::rd64(data, at);
 		ulong length = util::rd64(data, at + 8);
 		ulong uncompressed = util::rd64(data, at + 16);
-		if (offset + length > data.len) return MALFORMED~;
+		if (offset + length > (ulong)data.len) return MALFORMED~;
 		char[] raw = data[(sz)offset:(sz)length];
 		switch (scheme)
 		{
@@ -283,7 +287,7 @@ fn Texture? read(Allocator allocator, char[] data)
 				tex.levels[l] = zstd::decompress(allocator, raw, (sz)uncompressed)!;
 			case ZLIB:
 				char[] inflated = zlib::decompress(allocator, raw)!;
-				if (inflated.len != uncompressed)
+				if ((ulong)inflated.len != uncompressed)
 				{
 					alloc::free(allocator, inflated.ptr);
 					return SIZE_MISMATCH~;
@@ -304,14 +308,14 @@ fn void? parse_kvd(Texture* tex, char[] kvd) @local
 	{
 		uint pair_len = util::rd32(kvd, p);
 		p += 4;
-		if (pair_len == 0 || p + pair_len > kvd.len) return MALFORMED~;
-		char[] pair = kvd[p:pair_len];
+		if (pair_len == 0 || (usz)p + (usz)pair_len > (usz)kvd.len) return MALFORMED~;
+		char[] pair = kvd[p:(sz)pair_len];
 		// Key is NUL-terminated UTF-8; value is the rest.
 		sz key_end = 0;
 		while (key_end < pair.len && pair[key_end] != 0) ++key_end;
 		if (key_end == pair.len) return MALFORMED~;
 		tex.kv_set((String)pair[:key_end], pair[key_end + 1..]);
-		p += pair_len + util::pad_len(4, pair_len);
+		p += (sz)pair_len + util::pad_len(4, (sz)pair_len);
 	}
 }
 
@@ -328,8 +332,12 @@ struct WriteOptions
 
 fn void? write_file(Texture* tex, String path, WriteOptions opts = {}) => @pool()
 {
-	char[] data = write(tmem, tex, opts)!;
-	file::save(path, data)!;
+	$if env::WASM:
+		return UNSUPPORTED_SCHEME~;
+	$else
+		char[] data = write(tmem, tex, opts)!;
+		file::save(path, data)!;
+	$endif
 }
 
 <* Serialize the texture to KTX2 file bytes. *>
@@ -351,7 +359,7 @@ fn char[]? write(Allocator allocator, Texture* tex, WriteOptions opts = {}) => @
 		for (uint l = 0; l < levels; ++l)
 		{
 			sz expect = vk::image_size(tex.vk_format, tex.level_width(l), tex.level_height(l))
-				* tex.level_depth(l) * tex.layers() * tex.face_count;
+				* (sz)tex.level_depth(l) * (sz)tex.layers() * (sz)tex.face_count;
 			if (tex.levels[l].len != expect) return SIZE_MISMATCH~;
 		}
 	}
@@ -395,7 +403,7 @@ fn char[]? write(Allocator allocator, Texture* tex, WriteOptions opts = {}) => @
 
 	// Supercompress level payloads (levels stay independent streams).
 	// BasisLZ payloads arrive already entropy-coded.
-	char[][] payloads = alloc::new_array(tmem, char[], levels);
+	char[][] payloads = alloc::new_array(tmem, char[], (sz)levels);
 	foreach (l, level : tex.levels)
 	{
 		switch (opts.scheme)
@@ -410,7 +418,7 @@ fn char[]? write(Allocator allocator, Texture* tex, WriteOptions opts = {}) => @
 	// Layout. Level data goes smallest level first, each level aligned to
 	// lcm(blockSize, 4) when not supercompressed (mipPadding), unaligned
 	// otherwise. BasisLZ global data sits between KVD and levels, 8-aligned.
-	sz req_align = opts.scheme == Scheme.NONE ? util::lcm4(block_bytes) : 1;
+	sz req_align = opts.scheme == Scheme.NONE ? util::lcm4((sz)block_bytes) : 1;
 	sz index_size = (sz)levels * LEVEL_ENTRY_SIZE;
 	sz dfd_offset = HEADER_SIZE + index_size;
 	sz kvd_offset = dfd_offset + dfd_bytes.len;
@@ -452,11 +460,11 @@ fn char[]? write(Allocator allocator, Texture* tex, WriteOptions opts = {}) => @
 
 	for (uint l = 0; l < levels; ++l)
 	{
-		sz at = HEADER_SIZE + l * LEVEL_ENTRY_SIZE;
+		sz at = HEADER_SIZE + (sz)l * LEVEL_ENTRY_SIZE;
 		util::wr64(out, at, level_offsets[l]);
-		util::wr64(out, at + 8, payloads[l].len);
+		util::wr64(out, at + 8, (ulong)payloads[l].len);
 		// The spec requires uncompressedByteLength 0 for BasisLZ.
-		util::wr64(out, at + 16, opts.scheme == Scheme.BASIS_LZ ? 0 : tex.levels[l].len);
+		util::wr64(out, at + 16, opts.scheme == Scheme.BASIS_LZ ? 0 : (ulong)tex.levels[l].len);
 	}
 
 	out[dfd_offset:dfd_bytes.len] = dfd_bytes[..];

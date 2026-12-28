@@ -19,7 +19,7 @@
 *>
 module ktx::etc1s_etc2;
 import ktx::etc1s, ktx::etc2, ktx::parallel;
-import std::thread, std::math;
+import std::math;
 
 excuse INVALID_SIZE;
 
@@ -51,7 +51,7 @@ struct Eac @local
 // [table][multiplier - 1][d + 255] -> the distance from d to the table's nearest
 // modifier at that multiplier. What the search asks for every base it tries.
 char[511][15][16] nearest @local;
-OnceFlag nearest_once @local;
+parallel::Once nearest_once @local;
 
 fn void init() @local
 {
