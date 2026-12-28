@@ -804,17 +804,96 @@ fn void Codebook.write_block(&self, char[] out, uint width, uint height, uint bx
 // search (which writes b.endpoint/b.selector, one block each) is parallel —
 // the float center accumulation stays serial in block order, so the resulting
 // codebooks are byte-identical for any thread count.
+fn uint distribute_sub_k(uint[] counts, uint k, uint[] out_sub_k, uint[] out_base_id) @local
+{
+	uint non_empty;
+	ulong spare_sum;
+	foreach (i, c : counts)
+	{
+		out_sub_k[i] = 0;
+		if (c > 0)
+		{
+			non_empty++;
+			spare_sum += (ulong)(c - 1);
+		}
+	}
+	if (non_empty == 0 || k == 0)
+	{
+		foreach (&b : out_base_id) *b = 0;
+		return 0;
+	}
+
+	uint rem;
+	if (k <= non_empty)
+	{
+		uint left = k;
+		foreach (i, c : counts)
+		{
+			if (c > 0 && left > 0)
+			{
+				out_sub_k[i] = 1;
+				left--;
+			}
+		}
+		rem = 0;
+	}
+	else
+	{
+		rem = k - non_empty;
+		foreach (i, c : counts)
+		{
+			if (c == 0) continue;
+			out_sub_k[i] = 1;
+			if (spare_sum > 0 && c > 1)
+			{
+				ulong add = (ulong)rem * (ulong)(c - 1) / spare_sum;
+				if (add > (ulong)(c - 1)) add = (ulong)(c - 1);
+				out_sub_k[i] += (uint)add;
+			}
+		}
+		uint used;
+		foreach (sk : out_sub_k) used += sk;
+		rem = k > used ? k - used : 0;
+	}
+
+	while (rem > 0)
+	{
+		bool progressed;
+		foreach (i, c : counts)
+		{
+			if (rem == 0) break;
+			if (out_sub_k[i] < c)
+			{
+				out_sub_k[i]++;
+				rem--;
+				progressed = true;
+			}
+		}
+		if (!progressed) break;
+	}
+
+	uint total;
+	foreach (i, sk : out_sub_k)
+	{
+		out_base_id[i] = total;
+		total += sk;
+	}
+	return total;
+}
+
 struct EpAssignJob @local
 {
 	EncBlock[] blocks;
+	uint[] subset;
 	float[3][] centers;
 	uint k;
+	uint id_base;
 }
 
 fn void ep_assign(void* ctx, usz i) @local
 {
 	EpAssignJob* j = (EpAssignJob*)ctx;
-	EncBlock* b = &j.blocks[i];
+	EncBlock* b = &j.blocks[j.subset.len ? (usz)j.subset[i] : i];
 	uint bc;
 	float bd = 1e30f;
 	for (uint c = 0; c < j.k; c++)
@@ -829,22 +908,46 @@ fn void ep_assign(void* ctx, usz i) @local
 			bc = c;
 		}
 	}
-	b.endpoint = bc;
+	b.endpoint = j.id_base + bc;
 }
 
-<* Deterministic k-means over per-block features; returns cluster count used. *>
-fn uint kmeans_endpoints(EncBlock[] blocks, uint k, Allocator scratch, uint threads = 0) @local
+fn uint kmeans_endpoints_flat(EncBlock[] blocks, uint[] subset, uint k, uint id_base, Allocator scratch, uint threads) @local
 {
-	uint n = (uint)blocks.len;
-	k = min(k, n);
-	if (k == 0) k = 1;
+	uint n = (uint)(subset.len ? subset.len : blocks.len);
+	if (n == 0) return 0;
+	if (k <= 1)
+	{
+		if (subset.len)
+		{
+			foreach (bi : subset) blocks[bi].endpoint = id_base;
+		}
+		else
+		{
+			foreach (&b : blocks) b.endpoint = id_base;
+		}
+		return 1;
+	}
+	if (k >= n)
+	{
+		if (subset.len)
+		{
+			foreach (i, bi : subset) blocks[bi].endpoint = id_base + (uint)i;
+		}
+		else
+		{
+			foreach (i, &b : blocks) b.endpoint = id_base + (uint)i;
+		}
+		return n;
+	}
 
 	// Quantile seeding on luma-sorted block means.
 	ulong[] order = alloc::new_array(scratch, ulong, (sz)n);
-	foreach (i, &b : blocks)
+	for (uint i = 0; i < n; i++)
 	{
+		usz bi = subset.len ? (usz)subset[i] : (usz)i;
+		EncBlock* b = &blocks[bi];
 		ulong luma = (ulong)(b.mean[0] + b.mean[1] + b.mean[2]);
-		order[i] = (luma << 32) | (ulong)i;
+		order[i] = (luma << 32) | (ulong)bi;
 	}
 	// Mergesort, here and for the other keys: the stdlib quicksort pivots on the
 	// first element, so keys already in order (a flat image's) take quadratic
@@ -860,7 +963,8 @@ fn uint kmeans_endpoints(EncBlock[] blocks, uint k, Allocator scratch, uint thre
 
 	float[3][] sums = alloc::new_array(scratch, float[3], (sz)k);
 	uint[] counts = alloc::new_array(scratch, uint, (sz)k);
-	EpAssignJob job = { .blocks = blocks, .centers = centers, .k = k };
+	uint eff_threads = (n >= 512 && k >= 16) ? threads : 1;
+	EpAssignJob job = { .blocks = blocks, .subset = subset, .centers = centers, .k = k, .id_base = id_base };
 	for (uint iter = 0; iter < 4; iter++)
 	{
 		for (uint c = 0; c < k; c++)
@@ -868,10 +972,11 @@ fn uint kmeans_endpoints(EncBlock[] blocks, uint k, Allocator scratch, uint thre
 			sums[c] = { 0, 0, 0 };
 			counts[c] = 0;
 		}
-		parallel::run(blocks.len, &job, &ep_assign, threads);
-		foreach (&b : blocks)
+		parallel::run((usz)n, &job, &ep_assign, eff_threads);
+		for (uint i = 0; i < n; i++)
 		{
-			uint bc = b.endpoint;
+			EncBlock* b = &blocks[subset.len ? (usz)subset[i] : (usz)i];
+			uint bc = b.endpoint - id_base;
 			sums[bc][0] += b.mean[0];
 			sums[bc][1] += b.mean[1];
 			sums[bc][2] += b.mean[2];
@@ -888,17 +993,66 @@ fn uint kmeans_endpoints(EncBlock[] blocks, uint k, Allocator scratch, uint thre
 	return k;
 }
 
+fn uint kmeans_endpoints_subset(EncBlock[] blocks, uint[] subset, uint k, uint id_base, uint threads) @local => @pool()
+{
+	return kmeans_endpoints_flat(blocks, subset, k, id_base, tmem, threads);
+}
+
+<* Deterministic k-means over per-block features; returns cluster count used. *>
+fn uint kmeans_endpoints(EncBlock[] blocks, uint k, Allocator scratch, uint threads = 0) @local
+{
+	uint n = (uint)blocks.len;
+	k = min(k, n);
+	if (k == 0) k = 1;
+	if (k <= 256 || n <= 256)
+	{
+		return kmeans_endpoints_flat(blocks, {}, k, 0, scratch, threads);
+	}
+
+	uint g = min(max((uint)math::sqrt((double)k), 16u), 128u);
+	uint num_g = kmeans_endpoints_flat(blocks, {}, g, 0, scratch, threads);
+
+	uint[] counts = alloc::new_array(scratch, uint, (sz)num_g);
+	foreach (&b : blocks) counts[b.endpoint]++;
+	usz[] offs = alloc::new_array(scratch, usz, (sz)num_g);
+	usz acc;
+	for (uint c = 0; c < num_g; c++)
+	{
+		offs[c] = acc;
+		acc += counts[c];
+	}
+	uint[] members = alloc::new_array(scratch, uint, (sz)n);
+	uint[] fill = alloc::new_array(scratch, uint, (sz)num_g);
+	foreach (i, &b : blocks)
+	{
+		uint g_id = b.endpoint;
+		members[offs[g_id] + fill[g_id]++] = (uint)i;
+	}
+
+	uint[] sub_k = alloc::new_array(scratch, uint, (sz)num_g);
+	uint[] base_id = alloc::new_array(scratch, uint, (sz)num_g);
+	uint total = distribute_sub_k(counts, k, sub_k, base_id);
+	for (uint c = 0; c < num_g; c++)
+	{
+		if (counts[c] == 0) continue;
+		(void)kmeans_endpoints_subset(blocks, members[offs[c] : counts[c]], sub_k[c], base_id[c], threads);
+	}
+	return total;
+}
+
 struct SelAssignJob @local
 {
 	EncBlock[] blocks;
+	uint[] subset;
 	float[16][] centers;
 	uint k;
+	uint id_base;
 }
 
 fn void sel_assign(void* ctx, usz i) @local
 {
 	SelAssignJob* j = (SelAssignJob*)ctx;
-	EncBlock* b = &j.blocks[i];
+	EncBlock* b = &j.blocks[j.subset.len ? (usz)j.subset[i] : i];
 	uint bc;
 	float bd = 1e30f;
 	for (uint c = 0; c < j.k; c++)
@@ -915,21 +1069,46 @@ fn void sel_assign(void* ctx, usz i) @local
 			bc = c;
 		}
 	}
-	b.selector = bc;
+	b.selector = j.id_base + bc;
 }
 
-fn uint kmeans_selectors(EncBlock[] blocks, uint k, Allocator scratch, uint threads = 0) @local
+fn uint kmeans_selectors_flat(EncBlock[] blocks, uint[] subset, uint k, uint id_base, Allocator scratch, uint threads) @local
 {
-	uint n = (uint)blocks.len;
-	k = min(k, n);
-	if (k == 0) k = 1;
+	uint n = (uint)(subset.len ? subset.len : blocks.len);
+	if (n == 0) return 0;
+	if (k <= 1)
+	{
+		if (subset.len)
+		{
+			foreach (bi : subset) blocks[bi].selector = id_base;
+		}
+		else
+		{
+			foreach (&b : blocks) b.selector = id_base;
+		}
+		return 1;
+	}
+	if (k >= n)
+	{
+		if (subset.len)
+		{
+			foreach (i, bi : subset) blocks[bi].selector = id_base + (uint)i;
+		}
+		else
+		{
+			foreach (i, &b : blocks) b.selector = id_base + (uint)i;
+		}
+		return n;
+	}
 
 	ulong[] order = alloc::new_array(scratch, ulong, (sz)n);
-	foreach (i, &b : blocks)
+	for (uint i = 0; i < n; i++)
 	{
+		usz bi = subset.len ? (usz)subset[i] : (usz)i;
+		EncBlock* b = &blocks[bi];
 		ulong s;
 		for (uint t = 0; t < 16; t++) s += b.levels[t];
-		order[i] = (s << 32) | (ulong)i;
+		order[i] = (s << 32) | (ulong)bi;
 	}
 	sort::mergesort(order);
 
@@ -943,7 +1122,8 @@ fn uint kmeans_selectors(EncBlock[] blocks, uint k, Allocator scratch, uint thre
 
 	float[16][] sums = alloc::new_array(scratch, float[16], (sz)k);
 	uint[] counts = alloc::new_array(scratch, uint, (sz)k);
-	SelAssignJob job = { .blocks = blocks, .centers = centers, .k = k };
+	uint eff_threads = (n >= 512 && k >= 16) ? threads : 1;
+	SelAssignJob job = { .blocks = blocks, .subset = subset, .centers = centers, .k = k, .id_base = id_base };
 	for (uint iter = 0; iter < 4; iter++)
 	{
 		for (uint c = 0; c < k; c++)
@@ -951,10 +1131,11 @@ fn uint kmeans_selectors(EncBlock[] blocks, uint k, Allocator scratch, uint thre
 			sums[c] = {};
 			counts[c] = 0;
 		}
-		parallel::run(blocks.len, &job, &sel_assign, threads);
-		foreach (&b : blocks)
+		parallel::run((usz)n, &job, &sel_assign, eff_threads);
+		for (uint i = 0; i < n; i++)
 		{
-			uint bc = b.selector;
+			EncBlock* b = &blocks[subset.len ? (usz)subset[i] : (usz)i];
+			uint bc = b.selector - id_base;
 			for (uint t = 0; t < 16; t++) sums[bc][t] += (float)b.levels[t];
 			counts[bc]++;
 		}
@@ -965,6 +1146,52 @@ fn uint kmeans_selectors(EncBlock[] blocks, uint k, Allocator scratch, uint thre
 		}
 	}
 	return k;
+}
+
+fn uint kmeans_selectors_subset(EncBlock[] blocks, uint[] subset, uint k, uint id_base, uint threads) @local => @pool()
+{
+	return kmeans_selectors_flat(blocks, subset, k, id_base, tmem, threads);
+}
+
+fn uint kmeans_selectors(EncBlock[] blocks, uint k, Allocator scratch, uint threads = 0) @local
+{
+	uint n = (uint)blocks.len;
+	k = min(k, n);
+	if (k == 0) k = 1;
+	if (k <= 256 || n <= 256)
+	{
+		return kmeans_selectors_flat(blocks, {}, k, 0, scratch, threads);
+	}
+
+	uint g = min(max((uint)math::sqrt((double)k), 16u), 128u);
+	uint num_g = kmeans_selectors_flat(blocks, {}, g, 0, scratch, threads);
+
+	uint[] counts = alloc::new_array(scratch, uint, (sz)num_g);
+	foreach (&b : blocks) counts[b.selector]++;
+	usz[] offs = alloc::new_array(scratch, usz, (sz)num_g);
+	usz acc;
+	for (uint c = 0; c < num_g; c++)
+	{
+		offs[c] = acc;
+		acc += counts[c];
+	}
+	uint[] members = alloc::new_array(scratch, uint, (sz)n);
+	uint[] fill = alloc::new_array(scratch, uint, (sz)num_g);
+	foreach (i, &b : blocks)
+	{
+		uint g_id = b.selector;
+		members[offs[g_id] + fill[g_id]++] = (uint)i;
+	}
+
+	uint[] sub_k = alloc::new_array(scratch, uint, (sz)num_g);
+	uint[] base_id = alloc::new_array(scratch, uint, (sz)num_g);
+	uint total = distribute_sub_k(counts, k, sub_k, base_id);
+	for (uint c = 0; c < num_g; c++)
+	{
+		if (counts[c] == 0) continue;
+		(void)kmeans_selectors_subset(blocks, members[offs[c] : counts[c]], sub_k[c], base_id[c], threads);
+	}
+	return total;
 }
 
 // ---------------------------------------------------------------------------
@@ -1414,8 +1641,8 @@ fn Encoded? encode(Allocator allocator, EncSlice[] slices, uint quality, uint th
 		}
 	}
 
-	// Exact selector reassignment (skip for very large codebooks).
-	if (num_s <= 2048)
+	// Exact selector reassignment (skip when N*K would dominate encode time).
+	if (num_s <= 2048 && (usz)blocks.len * (usz)num_s <= 4_000_000)
 	{
 		ReassignJob job = { .blocks = blocks, .eps = eps, .sels = sels, .num_s = num_s };
 		parallel::run(blocks.len, &job, &sel_reassign, threads);
