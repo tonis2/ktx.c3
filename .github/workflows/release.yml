@@ -8,9 +8,6 @@
 # namespace (two platforms both produce a "ktx.so"/"ktx.dylib"):
 #   ktx-<triple>.{so,dylib,dll}  ktx-windows-x64.lib (import lib)
 #   ktx-cli-<triple>[.exe]       standalone CLI binaries
-#
-# zstd is not published here: lib/<triple>/{libzstd.a,zstd.lib} are committed
-# for c3l consumers, and the shared libs/CLIs above already link it statically.
 name: release
 
 on:
@@ -28,7 +25,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
       - name: Rename assets to <name>-<triple>.<ext>

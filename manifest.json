@@ -6,37 +6,15 @@
   // Only the ktx::* modules are part of the library — the CLI (src/cli, src/main.c3)
   // is intentionally excluded so consumers don't pull in getopt/image.
   "sources": [ "src/ktx/**" ],
-  // No C3 library dependencies: ktx::* uses only the standard library.
+  // 100% pure C3 with zero native or C3 library dependencies (including Zstd).
   "dependencies": [],
-  // The one native dependency: zstd (bound in src/ktx/zstd.c3), bundled as a
-  // prebuilt static lib per target at lib/<target>/libzstd.a
-  // (native/build-zstd.sh).
-  // Plain C, no runtime baggage — the ETC1S/UASTC codec itself is pure C3
-  // (src/ktx/{uastc,etc1s,basis}.c3), so no C++ runtime is linked.
-  // linklib-dir makes c3c look for the per-target native libs under
-  // lib/<target>/ instead of the default <target>/ at the library root.
-  "linklib-dir": "lib",
   "targets": {
-    "android-aarch64": {
-      "linked-libraries": [ "zstd" ]
-    },
-    "macos-aarch64": {
-      "linked-libraries": [ "zstd" ]
-    },
-    "macos-x64": {
-      "linked-libraries": [ "zstd" ]
-    },
-    "linux-x64": {
-      "linked-libraries": [ "zstd" ]
-    },
-    "linux-aarch64": {
-      "linked-libraries": [ "zstd" ]
-    },
-    "windows-x64": {
-      "linked-libraries": [ "zstd" ]
-    },
-    "wasm32": {
-      "linked-libraries": []
-    }
+    "android-aarch64": {},
+    "macos-aarch64": {},
+    "macos-x64": {},
+    "linux-x64": {},
+    "linux-aarch64": {},
+    "windows-x64": {},
+    "wasm32": {}
   }
 }

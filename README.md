@@ -9,7 +9,7 @@ Vulkan-based engines and asset pipelines.
 - **KTX2 container** read + write, byte-accurate to the Khronos spec
   (header, level index, DFD, key/value metadata, mip padding, level ordering).
   Output validates clean against the official `ktx validate`.
-- **Supercompression:** Zstandard and ZLIB (pure C3, stdlib deflate) for
+- **Supercompression:** Zstandard and ZLIB (both pure C3) for
   GPU-ready BCn. **ETC1S + BasisLZ** and **UASTC 4x4 + Zstd** encode (2D, mip
   chains, array layers, cubemaps) plus transcoding to RGBA32/BC1/BC3/BC7,
   UASTC to ASTC 4x4 and ETC1S to ETC1/ETC2 —
@@ -45,10 +45,9 @@ Vulkan-based engines and asset pipelines.
 ## CLI
 
 ```sh
-c3c build                                 # links bundled libzstd.a (no system libzstd needed)
+c3c build                                 # pure C3, zero native dependencies
                                           # getopt.c3l + image.c3l are zipped in lib/
-                                          # Linux builds build/ktx-linux; on macOS use
-                                          # `c3c build ktx`, which builds build/ktx
+                                          # builds build/ktx on every platform
 
 # color texture: BC7 + full mip chain + Zstd (default) supercompression
 build/ktx create --format bc7-srgb --mipmap -o albedo.ktx2 albedo.png
@@ -107,9 +106,9 @@ can add it as a normal C3 library dependency: drop it in a directory named
 "dependencies": [ "ktx" ]
 ```
 
-The manifest links the bundled `libzstd` for you — the ETC1S/UASTC codec is
-pure C3 — so a consumer builds out of the box with no system `libzstd` and no
-C++ runtime. Then:
+The library is 100% pure C3 — including Zstd supercompression and the
+ETC1S/UASTC codec — so a consumer builds out of the box with no native
+libraries and no C++ runtime. Then:
 
 ```c3
 import ktx::container, ktx::vk, ktx::bc7, ktx::mipgen;
@@ -125,15 +124,13 @@ On the engine side, `container::read` hands back inflated, GPU-ready level
 payloads (`tex.image(level, layer, face)`) to feed straight into
 `vkCmdCopyBufferToImage`, `vk_format` matching `VkFormat` numerically.
 
-No system `libzstd` is needed: a prebuilt `libzstd.a` is bundled per platform
-(`lib/<target>/libzstd.a`, built by `native/build-zstd.sh`) and the manifest
-links it — the only native code in the library.
+No system or prebuilt `libzstd` is needed: Zstandard compression and
+decompression are implemented in pure C3 (`src/ktx/zstd.c3`, `src/ktx/zstd_enc.c3`).
 
 ## Tests
 
 ```sh
-c3c test                 # unit tests: round-trips, KATs, alignment, DFD bytes
-                         # (on macOS: c3c test ktx)
+c3c test --test-noleak      # unit tests: round-trips, KATs, alignment, DFD bytes
 sh test/cross-validate.sh   # optional: validates output with the official ktx tool
 sh test/astc-validate.sh    # optional: UASTC -> ASTC against Arm's astcenc (set ASTCENC)
 sh test/etc2-validate.sh    # optional: ETC1S -> ETC2 and the ETC2 decoder against etcdec (set ETCDEC)
@@ -212,20 +209,9 @@ slower by the split. An explicit `threads` is always obeyed. ETC1S is the one
 payload that stays serial on the way in — its slices are a single Huffman
 bitstream with cross-block endpoint prediction, so there is nothing to split.
 
- The only native dependency is zstd — prebuilt per platform as
-`lib/<target>/libzstd.a`, so this works out of the box with **no system libzstd
-and no C++ runtime**. zstd is *not* vendored; to rebuild the lib (only needed
-to bump zstd or add a platform), run the build script — it fetches the pinned
-release into `native/` (gitignored):
-
-```sh
-native/build-zstd.sh    # -> lib/<target>/libzstd.a
-```
-
-The archives are committed, so this is a rare, manual step — everything else
-(CI included) links the committed ones. `.github/workflows/zstd.yml` runs the
-script for every platform on manual dispatch; download its artifacts and commit
-them over `lib/<triple>/` (windows-x64's `zstd.lib` can only be built there).
+Everything in the library — container I/O, Zstd/ZLIB supercompression,
+ETC1S/UASTC, BCn/BC7, and ETC2/ASTC transcoding — is pure C3 with **zero native
+dependencies and no C++ runtime**.
 
 ## Releases: prebuilt shared libraries for FFI
 
@@ -242,9 +228,6 @@ ktx-macos-aarch64.dylib   ktx-macos-x64.dylib
 ktx-linux-x64.so          ktx-windows-x64.dll   ktx-windows-x64.lib
 ktx-cli-<triple>          ktx-cli-windows-x64.exe
 ```
-
-(`libzstd` is not a release asset: it is committed under `lib/<triple>/` for
-c3l consumers, and the libs and CLIs above link it statically.)
 
 so a consumer can fetch exactly one file, e.g.
 `https://github.com/tonis2/ktx.c3/releases/latest/download/ktx-macos-aarch64.dylib`.

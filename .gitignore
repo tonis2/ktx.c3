@@ -24,10 +24,6 @@ native/*
 *.a
 *.la
 *.lo
-# ...but DO track the bundled zstd static libs shipped per platform
-# (see native/build-zstd.sh) — the library's only native dependency.
-!**/libzstd.a
-!**/zstd.lib
 
 # Shared objects (inc. Windows DLLs)
 *.dll

@@ -16,11 +16,7 @@ if [ -z "$KTX_OFFICIAL" ]; then
     exit 1
 fi
 
-# The CLI target per platform (project.json): macOS links its own zstd.
-case $(uname) in
-    Darwin) TARGET=ktx ;;
-    *) TARGET=ktx-linux ;;
-esac
+TARGET=ktx
 c3c build $TARGET
 KTX=build/$TARGET
 TMP=$(mktemp -d)
